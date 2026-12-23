@@ -1,0 +1,6 @@
+Projeto: Corredor Inteligente de Ônibus - Zona Sul
+Responsável: Secretaria de Mobilidade Urbana
+Orçamento aprovado: R$ 4,8 milhões
+Prazo de entrega da Fase 1: 15 de outubro de 2026
+Sensores previstos: 42 semáforos adaptativos e 18 painéis de previsão em tempo real.
+Risco principal: atraso na licitação das câmeras de contagem de fluxo.
