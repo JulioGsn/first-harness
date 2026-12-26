@@ -1,0 +1,11 @@
+# Credenciais e tokens OAuth (NUNCA versionar!)
+.env
+.token_cache.json
+
+# Resumos gerados em testes (podem conter dados de e-mails pessoais)
+arquivos/resumo_*.txt
+
+# Ambiente Python
+.venv/
+__pycache__/
+*.py[cod]
