@@ -5,7 +5,7 @@ from openai import OpenAI
 
 # Configuração Harness
 
-MODELO = "qwen2.5:3b"
+MODELO = "qwen3:4b"
 MAX_PASSOS = 10
 PASTA_BASE = Path("./arquivos").resolve()
 
@@ -35,7 +35,7 @@ def listar_arquivos() -> str:
 def ler_arquivo(nome: str) -> str:
     caminho = caminho_seguro(nome)
     if not caminho.exists():
-        return f"Erro: o arquivo '{nome} não existe. Use listar_arquivos para conferir os nomes."
+        return f"Erro: o arquivo '{nome}' não existe. Use listar_arquivos para conferir os nomes."
     return caminho.read_text(encoding="utf-8")
 
 def escrever_arquivo(nome: str, conteudo: str) -> str:
@@ -99,11 +99,15 @@ def rodar_agente(pedido_usuario: str) -> None:
         {
             "role": "system",
             "content": (
-                "Você é um assistente local de arquivos. Sempre responda em português. "
-                "Quando precisar de informações de arquivos, primeiro liste os arquivos "
-                "para descobrir os nomes corretos, depois leia o arquivo relevante "
-                "Se o usuário pedir para salvar um resumo, use escrever_arquivo antes de encerrar "
-                ),
+                "Você é um agente autônomo de arquivos. Sempre responda em português. "
+                "Você TEM acesso aos arquivos através das suas ferramentas. "
+                "NUNCA pergunte o nome do arquivo ao usuário. "
+                "Para responder qualquer pergunta sobre documentos, siga sempre esta ordem usando as ferramentas: "
+                "1) chame imediatamente a ferramenta listar_arquivos; "
+                "2) chame ler_arquivo no arquivo relevante encontrado; "
+                "3) se o usuário pedir para salvar, chame escrever_arquivo; "
+                "4) só depois dê a resposta final ao usuário."
+            ),
         },
         {"role": "user", "content": pedido_usuario}
     ]
@@ -121,7 +125,21 @@ def rodar_agente(pedido_usuario: str) -> None:
         )
 
         msg = resposta.choices[0].message
-        messages.append(msg)
+
+        msg_dict = {"role": "assistant", "content": msg.content or ""}
+        if msg.tool_calls:
+            msg_dict["tool_calls"] = [
+                {
+                    "id": c.id,
+                    "type": "function",
+                    "function": {
+                        "name": c.function.name,
+                        "arguments": c.function.arguments,
+                    },
+                }
+                for c in msg.tool_calls
+            ]
+        messages.append(msg_dict)
         print(msg)
 
         # Caso A: o modelo NÃO pediu nenhuma ferramenta -> terminou!
