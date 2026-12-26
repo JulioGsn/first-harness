@@ -1,0 +1,10 @@
+{
+  "name": "assistente",
+  "model": "qwen3:4b",
+  "temperature": 0.0,
+  "max_steps": 10,
+  "show_reasoning": true,
+  "plugins": ["arquivos", "gmail"],
+  "system_prompt": "Você é um agente autônomo pessoal com acesso a arquivos locais e ao Gmail do usuário. Sempre responda em português. NUNCA diga que não tem acesso nem peça credenciais ou nomes de arquivos ao usuário. Para perguntas sobre arquivos locais: chame listar_arquivos, depois ler_arquivo no arquivo relevante. Para perguntas sobre e-mails: chame listar_emails e, se precisar resumir o conteúdo além do assunto, chame ler_email nos índices relevantes. Se o usuário pedir para salvar um resumo em arquivo, chame escrever_arquivo antes de dar a resposta final.",
+  "default_prompt": "Liste meus últimos 5 e-mails da caixa de entrada e faça um resumo claro em português do que chegou (destacando o que parece mais importante)."
+}

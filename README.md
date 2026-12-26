@@ -1,75 +1,131 @@
 # first-harness
 
-Harness minimalista de agente de IA escrito em **Python puro** (sem frameworks pesados), conectado a um modelo local rodando via **Ollama** (`qwen3:4b`) através da API compatível com OpenAI.
+Harness de agente de IA escrito em **Python puro** (sem frameworks pesados), conectado a modelos locais via **Ollama** (`qwen3:4b` e outros) usando a API compatível com OpenAI.
 
-Criado para estudar na prática como funciona o loop real de um agente: envio de mensagens e *JSON Schema* das ferramentas, execução controlada pelo harness, retorno de resultados (`role: "tool"`) e raciocínio passo a passo.
-
----
-
-## Funcionalidades
-
-- **Loop de agente explícito** (`harness.py`): controle de passos máximos (`MAX_PASSOS`), tratamento de erros devolvidos ao modelo para autocorreção e histórico limpo de `tool_calls`.
-- **Feedback visual no terminal**: spinner animado com cronômetro (enquanto o modelo pensa e enquanto ferramentas executam) e exibição resumida do raciocínio interno (`reasoning`) do `qwen3:4b`.
-- **Ferramentas de arquivos locais** (com mini-sandbox restrito à pasta `arquivos/`):
-  - `listar_arquivos()` — lista os arquivos disponíveis na pasta.
-  - `ler_arquivo(nome)` — lê o conteúdo de um arquivo.
-  - `escrever_arquivo(nome, conteudo)` — cria ou sobrescreve arquivos de resumo.
-- **Ferramentas de e-mail (Gmail via IMAP SSL — somente leitura)** (`email_client.py`):
-  - `listar_emails(quantidade=5)` — lista os últimos e-mails da caixa de entrada com índices numéricos curtos (`[1]`, `[2]`, ...).
-  - `ler_email(indice)` — lê o conteúdo em texto limpo (truncado para caber na janela de contexto) sem alterar o status de leitura (`readonly=True`).
+O projeto foi estruturado com **padrões de projeto clássicos** para manter o núcleo pequeno, testável e extensível: você adiciona novas ferramentas, novos perfis de agente, novos provedores de LLM ou novas interfaces (CLI, bot, API web) **sem precisar editar o loop do harness**.
 
 ---
 
-## Pré-requisitos
+## Estrutura do Projeto
 
-- **Python 3.10+**
-- **Ollama** rodando localmente (`http://localhost:11434/v1`) com um modelo compatível com *tool calling*:
-  ```bash
-  ollama pull qwen3:4b
-  ```
+```text
+first-harness/
+├── main.py                 # CLI e composição via Injeção de Dependências
+├── core/                   # Núcleo genérico (não conhece Gmail, arquivos nem terminal)
+│   ├── harness.py          # AgentConfig + loop principal (AgentHarness)
+│   ├── registry.py         # ToolRegistry + decorator @tool (JSON Schema automático)
+│   ├── provider.py         # Protocol LLMProvider + OllamaProvider (Adapter/Strategy)
+│   └── events.py           # HarnessObserver + TerminalObserver com Spinner (Observer)
+├── tools/                  # Plugins de ferramentas (1 arquivo por domínio)
+│   ├── arquivos.py         # Manipulação de arquivos locais com mini-sandbox
+│   └── gmail.py            # Leitura de e-mails do Gmail via IMAP SSL (readonly)
+├── agents/                 # Perfis declarativos de agentes (Configuração > Código)
+│   ├── assistente.json     # Agente completo (arquivos + gmail)
+│   └── arquivos.json       # Agente focado apenas em documentos locais
+├── arquivos/               # Pasta isolada acessível pelo plugin de arquivos
+├── .env.example            # Template de variáveis de ambiente (versionado)
+├── .gitignore              # Protege .env, tokens, .venv e resumos gerados
+└── requirements.txt        # Dependências mínimas (openai, python-dotenv)
+```
 
 ---
 
-## Instalação e Configuração
+## Arquitetura e Padrões de Projeto
 
-1. Crie e ative o ambiente virtual e instale as dependências:
+```mermaid
+flowchart LR
+    CLI["main.py (CLI)"] --> CFG["agents/*.json\n(AgentConfig)"]
+    CLI --> REG["core/registry.py\n(ToolRegistry)"]
+    CLI --> PROV["core/provider.py\n(OllamaProvider)"]
+    CLI --> OBS["core/events.py\n(TerminalObserver)"]
+
+    REG -. "load_plugins()" .-> T1["tools/arquivos.py"]
+    REG -. "load_plugins()" .-> T2["tools/gmail.py"]
+
+    CFG --> HARNESS["core/harness.py\n(AgentHarness)"]
+    REG --> HARNESS
+    PROV --> HARNESS
+    OBS --> HARNESS
+```
+
+| Padrão | Onde está | Problema que resolve |
+| :--- | :--- | :--- |
+| **Registry + Decorator (`@tool`)** | `core/registry.py` | Elimina a duplicação entre função Python, dicionário de dispatch e JSON Schema manual. O decorator usa `inspect`, *type hints* e *docstring* para gerar o JSON Schema automaticamente. |
+| **Arquitetura de Plugins** | `tools/*.py` | Separa cada domínio em um módulo independente. O `ToolRegistry.load_plugins()` carrega dinamicamente apenas os plugins pedidos pelo perfil do agente (Princípio Aberto/Fechado — OCP). |
+| **Configuração Declarativa** | `agents/*.json` | Separa **Harness** (motor genérico) de **Agente** (modelo, *system prompt*, temperatura e plugins). Permite criar novos agentes sem escrever código Python. |
+| **Adapter / Strategy** | `core/provider.py` | O protocolo `LLMProvider` isola o loop da SDK do Ollama/OpenAI. Trocar o backend (ex.: Gemini, Anthropic ou um `FakeProvider` para testes) não exige nenhuma alteração no `AgentHarness`. |
+| **Observer / Hooks** | `core/events.py` | Desacopla a interface visual do loop. O harness apenas emite eventos (`on_model_start`, `on_tool_start`, `on_final_answer`, etc.); o `TerminalObserver` cuida do spinner animado e do `💭` de raciocínio. |
+| **Injeção de Dependências** | `main.py` → `AgentHarness` | O `AgentHarness` recebe `config`, `provider`, `registry` e `observers` no construtor, facilitando testes unitários determinísticos sem tocar rede nem disco. |
+
+---
+
+## Como Estender sem Editar o Núcleo
+
+### 1. Adicionar uma nova ferramenta (Plugin)
+Crie um novo arquivo em `tools/meu_plugin.py` com uma função `register(registry)`:
+
+```python
+from core.registry import ToolRegistry
+
+def register(registry: ToolRegistry) -> None:
+    @registry.tool(param_descriptions={"cidade": "Nome da cidade"})
+    def clima(cidade: str) -> str:
+        """Consulta a previsão do tempo para uma cidade."""
+        return f"Previsão para {cidade}: ensolarado."
+```
+
+Depois basta incluir `"meu_plugin"` na lista `"plugins"` de qualquer arquivo em `agents/*.json`.
+
+### 2. Criar um novo perfil de agente
+Crie um JSON em `agents/meu_agente.json` escolhendo o modelo, o `system_prompt` e os plugins desejados — e rode com `python main.py --agent meu_agente "Seu pedido"`.
+
+---
+
+## Pré-requisitos e Instalação
+
+1. **Ollama** rodando localmente (`http://localhost:11434/v1`) com um modelo com suporte a *tool calling*:
+   ```bash
+   ollama pull qwen3:4b
+   ```
+
+2. Crie o ambiente virtual e instale as dependências:
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
    pip install -r requirements.txt
    ```
 
-2. Configure as credenciais do Gmail fora do Git:
+3. Configure o `.env` para o plugin do Gmail (fora do Git):
    ```bash
    cp .env.example .env
    ```
-   Edite `.env` preenchendo:
-   - `EMAIL_USER`: seu endereço `@gmail.com`
-   - `EMAIL_PASS`: uma **Senha de App** de 16 caracteres gerada em `myaccount.google.com/apppasswords` *(requer verificação em duas etapas ativa — nunca use sua senha principal)*.
+   Preencha `EMAIL_USER` e `EMAIL_PASS` com uma **Senha de App** de 16 caracteres gerada em `myaccount.google.com/apppasswords` *(requer verificação em duas etapas ativa — nunca use sua senha principal)*.
 
 ---
 
-## Como usar
-
-Execute com o pedido padrão (listar e resumir os últimos 5 e-mails):
-```bash
-python harness.py
-```
-
-Ou passe qualquer pedido diretamente pela linha de comando:
-```bash
-python harness.py "Qual é o orçamento e o prazo do projeto de mobilidade? Salve um resumo em resumo_mobilidade.txt"
-```
+## Como Usar
 
 ```bash
-python harness.py "Liste meus últimos 5 e-mails, leia os 2 mais importantes, faça um resumo e salve em resumo_emails.txt"
+# Listar perfis de agentes disponíveis em agents/
+python main.py --list-agents
+
+# Rodar o agente padrão (assistente: arquivos + gmail) com o pedido padrão
+python main.py
+
+# Passar um pedido personalizado
+python main.py "Liste meus últimos 5 e-mails, leia os 2 mais importantes, resuma e salve em resumo_emails.txt"
+
+# Usar outro perfil de agente (ex.: somente arquivos locais)
+python main.py --agent arquivos "Qual é o prazo do projeto de mobilidade?"
+
+# Sobrescrever o modelo pela linha de comando ou ocultar a prévia do raciocínio
+python main.py --model qwen2.5:7b --no-reasoning "Liste os arquivos disponíveis"
 ```
 
 ---
 
-## Segurança e Arquivos Ignorados
+## Segurança
 
-O `.gitignore` impede o versionamento de segredos e saídas pessoais:
-- `.env` e `.token_cache.json` (credenciais e tokens)
-- `arquivos/resumo_*.txt` (resumos gerados que podem conter informações de e-mails)
-- `.venv/` e `__pycache__/`
+- **Credenciais fora do Git:** `.gitignore` bloqueia `.env`, `.token_cache.json`, `.venv/` e `arquivos/resumo_*.txt`.
+- **Gmail somente leitura:** `tools/gmail.py` abre a caixa de entrada com `readonly=True` (nunca marca e-mails como lidos nem apaga mensagens).
+- **Mini-sandbox de arquivos:** `tools/arquivos.py` bloqueia *path traversal* (ex.: `../.env`), restringindo leitura e escrita à pasta `arquivos/`.

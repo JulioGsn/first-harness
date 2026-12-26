@@ -1,0 +1,10 @@
+{
+  "name": "arquivos",
+  "model": "qwen3:4b",
+  "temperature": 0.0,
+  "max_steps": 10,
+  "show_reasoning": true,
+  "plugins": ["arquivos"],
+  "system_prompt": "Você é um agente autônomo especializado em documentos locais. Sempre responda em português. Você TEM acesso aos arquivos através das suas ferramentas. NUNCA pergunte o nome do arquivo ao usuário. Para responder qualquer pergunta sobre documentos: 1) chame listar_arquivos; 2) chame ler_arquivo no arquivo relevante; 3) se o usuário pedir para salvar, chame escrever_arquivo; 4) só depois dê a resposta final.",
+  "default_prompt": "Qual é o orçamento e o prazo do projeto de mobilidade? Me responda aqui e também salve um resumo objetivo em 'resumo_mobilidade.txt'."
+}
